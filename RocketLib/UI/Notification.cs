@@ -75,6 +75,7 @@ namespace RocketLib.UI
         private const float GatePollInterval = 1f;
         private const float HostGateDeadline = 60f;
         private const float FontRetryInterval = 1f;
+        private const float PointerIdleTimeout = 3f;
 
         // IMGUI windows draw over every behavior at depth 1 or more, so toasts sit below zero to stay above them
         private const int DrawDepth = -1000;
@@ -121,6 +122,8 @@ namespace RocketLib.UI
         private bool _stylesBuilt;
         private bool _fontsResolved;
         private float _lastFontRetry = -FontRetryInterval;
+        private Vector3 _lastMousePosition;
+        private float _pointerHideTime;
 
         private GUIStyle _messageStyle;
         private GUIStyle _sourcePillStyle;
@@ -296,6 +299,20 @@ namespace RocketLib.UI
 
                 n.HoverExpandT = Mathf.MoveTowards(n.HoverExpandT, n.IsHovered ? 1f : 0f, dt / HoverExpandDuration);
                 n.CurrentY = Mathf.MoveTowards(n.CurrentY, n.TargetY, ReflowSpeed * dt);
+            }
+
+            if (_active.Count == 0)
+            {
+                _pointerHideTime = 0f;
+            }
+            else if (Input.mousePosition != _lastMousePosition)
+            {
+                _pointerHideTime = Time.unscaledTime + PointerIdleTimeout;
+            }
+            _lastMousePosition = Input.mousePosition;
+            if (Time.unscaledTime < _pointerHideTime)
+            {
+                ShowMouseController.ShowMouse = true;
             }
 
             UpdateReadyGate();
