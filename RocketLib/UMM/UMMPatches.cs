@@ -69,4 +69,22 @@ namespace RocketLib.UMM
             buffer[last] = TagRegex.Replace(str, string.Empty);
         }
     }
+
+    [HarmonyPatch(typeof(FileIO), "LoadProgress")]
+    internal static class FileIO_LoadProgress_Patch
+    {
+        private static readonly MethodInfo initializedGetter = typeof(FileIO).Assembly.GetType("SteamManager")?.GetProperty("Initialized")?.GetGetMethod();
+
+        // GOG's SteamManager is an empty class
+        public static bool Prepare()
+        {
+            return initializedGetter != null;
+        }
+
+        public static void Prefix()
+        {
+            // Creates the manager, which starts Steam; before the main menu the game hasn't started it yet, and loads progress.sav instead of the Steam save
+            initializedGetter.Invoke(null, null);
+        }
+    }
 }
