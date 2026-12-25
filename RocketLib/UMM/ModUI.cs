@@ -41,7 +41,7 @@ namespace RocketLib.UMM
                 return;
             }
 
-            _tabSelected = RGUI.Tab(_tabsName, _tabSelected, 10, 110, scaleWithWindow: true);
+            _tabSelected = RGUI.Tab(_tabsName, _tabSelected, 10, 155, scaleWithWindow: true);
 
             GUILayout.Space(30);
             Rect ToolTipRect = GUILayoutUtility.GetLastRect();
@@ -76,7 +76,7 @@ namespace RocketLib.UMM
         {
             GUILayout.BeginVertical("box");
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Clear Log on screen", WindowScaling.ScaledWidth(150)))
+            if (GUILayout.Button("Clear Log on screen", WindowScaling.ScaledWidth(200)))
             {
                 ScreenLogger.Instance.Clear();
             }
@@ -116,7 +116,7 @@ namespace RocketLib.UMM
             }
             GUILayout.EndHorizontal();
             GUILayout.Space(10);
-            if (GUILayout.Button("Load Main Menu", WindowScaling.ScaledWidth(150)))
+            if (GUILayout.Button("Load Main Menu", WindowScaling.ScaledWidth(170)))
             {
                 try
                 {
