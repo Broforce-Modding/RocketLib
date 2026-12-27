@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using RocketLib.Settings;
+using RocketLib.Utils;
 
 namespace RocketLib.UMM
 {
@@ -44,19 +45,18 @@ namespace RocketLib.UMM
         {
             string json = AllModKeyBindings.ConvertToJson();
             string filepath = GetPath(Main.Mod);
-            Directory.CreateDirectory(Main.Mod.ConfigPath);
-            File.WriteAllText(filepath, json);
+            FileWriter.QueueWrite(filepath, json, e => Main.Mod.Logger.LogException($"Can't save {filepath}", e));
         }
 
         public static ModSave Load()
         {
+            ModSave modsave = new ModSave();
+            string filepath = modsave.GetPath(Main.Mod);
             try
             {
-                ModSave modsave = new ModSave();
-                string filepath = modsave.GetPath(Main.Mod);
                 if (File.Exists(filepath))
                 {
-                    if (!AllModKeyBindings.ReadFromJson(File.ReadAllText(filepath)))
+                    if (!AllModKeyBindings.ReadFromJson(new StreamReader(FileWriter.Read(filepath)).ReadToEnd()))
                     {
                         BackUp(filepath, Main.Mod);
                     }
@@ -75,7 +75,10 @@ namespace RocketLib.UMM
                 }
             }
             // Likely failed to load due to a version change
-            catch { }
+            catch (Exception e)
+            {
+                Main.Mod.Logger.LogException($"Can't load {filepath}, using default key bindings", e);
+            }
             AllModKeyBindings.RecreateDictionary();
             return new ModSave();
         }

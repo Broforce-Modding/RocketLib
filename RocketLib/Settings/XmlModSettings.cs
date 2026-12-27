@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Xml.Serialization;
+using RocketLib.Utils;
 using UnityModManagerNet;
 
 namespace RocketLib.Settings
@@ -34,6 +36,32 @@ namespace RocketLib.Settings
         /// </summary>
         public virtual int SettingsVersion { get; set; } = 1;
 
+        /// <summary>Queues the current settings to be written to disk in the background.</summary>
+        public override void Save(UnityModManager.ModEntry modEntry)
+        {
+            Save(this, modEntry);
+        }
+
+        /// <summary>Serializes settings data, then queues it to be written to the mod's ConfigPath in the background.</summary>
+        public static new void Save<T>(T data, UnityModManager.ModEntry modEntry) where T : UnityModManager.ModSettings
+        {
+            string filepath = data.GetPath(modEntry);
+            try
+            {
+                MemoryStream stream = new MemoryStream();
+                using (StreamWriter writer = new StreamWriter(stream))
+                {
+                    new XmlSerializer(data.GetType()).Serialize(writer, data);
+                }
+                Directory.CreateDirectory(modEntry.ConfigPath);
+                FileWriter.QueueWrite(filepath, Encoding.UTF8.GetString(stream.ToArray()), e => modEntry.Logger.LogException($"Can't save {filepath}", e));
+            }
+            catch (Exception e)
+            {
+                modEntry.Logger.LogException($"Can't save {filepath}", e);
+            }
+        }
+
         /// <summary>
         /// Loads settings from the mod's ConfigPath, automatically recovering data if deserialization fails.
         /// </summary>
@@ -45,18 +73,26 @@ namespace RocketLib.Settings
         {
             T settings = new T();
             string settingsPath = settings.GetPath(modEntry);
+            FileWriter.WaitForWrites();
             if (!File.Exists(settingsPath))
             {
                 return settings;
             }
 
+            MemoryStream stream;
             try
             {
-                using (FileStream stream = File.OpenRead(settingsPath))
-                {
-                    XmlSerializer serializer = new XmlSerializer(typeof(T));
-                    return (T)serializer.Deserialize(stream);
-                }
+                stream = FileWriter.Read(settingsPath);
+            }
+            catch (Exception e)
+            {
+                modEntry.Logger.LogException($"Can't read {settingsPath}, using defaults", e);
+                return settings;
+            }
+
+            try
+            {
+                return (T)new XmlSerializer(typeof(T)).Deserialize(stream);
             }
             catch (Exception ex)
             {

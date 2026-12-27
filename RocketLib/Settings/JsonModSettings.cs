@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using RocketLib.Utils;
 using UnityModManagerNet;
 
 namespace RocketLib.Settings
@@ -36,8 +37,8 @@ namespace RocketLib.Settings
     /// <remarks>
     /// Settings are saved to the mod's ConfigPath directory (persists across Thunderstore updates).
     /// When loading settings with an older version, MigrateJson is called to transform the data,
-    /// and the migrated settings are automatically saved. If the file can't be fully loaded, the
-    /// original is first backed up to {filename}.bak.
+    /// and the migrated settings are automatically saved. If the file's contents can't be fully loaded,
+    /// the original is first backed up to {filename}.bak.
     /// </remarks>
     public class JsonModSettings
     {
@@ -75,9 +76,7 @@ namespace RocketLib.Settings
             return Path.Combine(modEntry.ConfigPath, FileName);
         }
 
-        /// <summary>
-        /// Saves the current settings to disk.
-        /// </summary>
+        /// <summary>Queues the current settings to be written to disk in the background.</summary>
         /// <param name="modEntry">The mod entry to save settings for</param>
         public virtual void Save(UnityModManager.ModEntry modEntry)
         {
@@ -98,15 +97,12 @@ namespace RocketLib.Settings
         {
         }
 
-        /// <summary>
-        /// Saves settings data to the mod's ConfigPath.
-        /// </summary>
+        /// <summary>Serializes settings data, then queues it to be written to the mod's ConfigPath in the background.</summary>
         /// <typeparam name="T">The settings class type</typeparam>
         /// <param name="data">The settings object to save</param>
         /// <param name="modEntry">The mod entry to save settings for</param>
         public static void Save<T>(T data, UnityModManager.ModEntry modEntry) where T : JsonModSettings, new()
         {
-            Directory.CreateDirectory(modEntry.ConfigPath);
             data.SettingsVersion = data.CurrentVersion;
             string filepath = data.GetPath(modEntry);
             try
@@ -117,12 +113,12 @@ namespace RocketLib.Settings
                     Formatting = Formatting.Indented
                 };
                 string json = JsonConvert.SerializeObject(data, settings);
-                File.WriteAllText(filepath, json);
+                Directory.CreateDirectory(modEntry.ConfigPath);
+                FileWriter.QueueWrite(filepath, json, e => modEntry.Logger.LogException($"Can't save {filepath}", e));
             }
             catch (Exception e)
             {
-                modEntry.Logger.Error($"Can't save {filepath}.");
-                modEntry.Logger.LogException(e);
+                modEntry.Logger.LogException($"Can't save {filepath}", e);
             }
         }
 
@@ -143,15 +139,26 @@ namespace RocketLib.Settings
             T t = new T();
             t.SettingsVersion = t.CurrentVersion;
             string filepath = t.GetPath(modEntry);
+            FileWriter.WaitForWrites();
 
             if (!File.Exists(filepath))
             {
                 return t;
             }
 
+            string json;
             try
             {
-                string json = File.ReadAllText(filepath);
+                json = new StreamReader(FileWriter.Read(filepath)).ReadToEnd();
+            }
+            catch (Exception e)
+            {
+                modEntry.Logger.LogException($"Can't read {filepath}, using defaults", e);
+                return t;
+            }
+
+            try
+            {
                 JObject jObject = JObject.Parse(json);
 
                 int fileVersion = jObject["SettingsVersion"]?.Value<int>() ?? 0;

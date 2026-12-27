@@ -32,6 +32,16 @@ namespace RocketLib.UMM
         }
     }
 
+    [HarmonyPatch(typeof(UnityModManager), "SaveSettingsAndParams")]
+    internal static class UnityModManager_SaveSettingsAndParams_Patch
+    {
+        public static void Postfix()
+        {
+            FileWriter.WaitForWrites();
+            FileWriter.RunFailureCallbacks();
+        }
+    }
+
     // Strip rich-text tags from log file
     [HarmonyPatch(typeof(UnityModManager.Logger), "Write", new[] { typeof(string), typeof(bool) })]
     internal static class UnityModManager_Logger_Write_Patch

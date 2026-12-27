@@ -2,6 +2,7 @@
 using System.Reflection;
 using HarmonyLib;
 using RocketLib.Loggers;
+using RocketLib.Settings;
 using RocketLib.Utils;
 using UnityEngine;
 using UnityModManagerNet;
@@ -191,6 +192,8 @@ namespace RocketLib.UMM
                 }
             }
 
+            FileWriter.RunFailureCallbacks();
+
             Cursor.lockState = CursorLockMode.None;
 
             UMM.Mod.Update();
@@ -203,7 +206,7 @@ namespace RocketLib.UMM
         }
     }
 
-    public class Settings : UnityModManager.ModSettings
+    public class Settings : XmlModSettings
     {
         // ScreenLogger Option
         public bool ShowLogOnScreen = false;

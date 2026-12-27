@@ -115,6 +115,7 @@
     <Compile Include="Loggers\Loggers.cs" />
     <Compile Include="RocketMain.cs" />
     <Compile Include="Utils\DrawDebug.cs" />
+    <Compile Include="Utils\FileWriter.cs" />
     <Compile Include="Utils\ModCompatibility.cs" />
     <Compile Include="Utils\ObjectComparer.cs" />
     <Compile Include="Utils\ReferenceScanner.cs" />
