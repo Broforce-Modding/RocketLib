@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 namespace RocketLib.Utils
@@ -13,63 +13,66 @@ namespace RocketLib.Utils
     {
         private class PendingWrite
         {
+            public string path;
             public string contents;
             public Action<Exception> onFailure;
         }
 
         private static readonly object writeLock = new object();
-        private static readonly Dictionary<string, PendingWrite> pendingWrites = new Dictionary<string, PendingWrite>();
-        private static readonly Queue<Action> failures = new Queue<Action>();
+        private static readonly List<PendingWrite> pendingWrites = new List<PendingWrite>();
         private static readonly HashSet<string> unreadPaths = new HashSet<string>();
-        private static bool writerRunning;
+        private static readonly Queue<Action> failures = new Queue<Action>();
+        private static Thread writer;
 
         /// <summary>
-        /// Queues `contents` to be written to `path` after this call returns, in place of any contents still waiting for that path, and calls `onFailure` on the main thread if the
-        /// write fails.
+        /// Writes `contents` to `path` in the background after everything queued before it, replacing contents for the same file that still wait right before it, and calls the
+        /// required `onFailure` on the main thread if the write fails or is refused because the file's last `Read` failed.
         /// </summary>
         public static void QueueWrite(string path, string contents, Action<Exception> onFailure)
         {
             path = Path.GetFullPath(path);
             lock (writeLock)
             {
-                if (unreadPaths.Contains(path))
+                if (unreadPaths.Contains(path) && File.Exists(path))
                 {
-                    if (File.Exists(path))
-                    {
-                        failures.Enqueue(() => onFailure(new IOException("The file couldn't be read when it was loaded, so it is left as it is.")));
-                        return;
-                    }
-                    unreadPaths.Remove(path);
-                }
-                pendingWrites[path] = new PendingWrite { contents = contents, onFailure = onFailure };
-                if (writerRunning)
-                {
+                    failures.Enqueue(() => onFailure(new IOException("The file couldn't be read when it was loaded, so it is left as it is.")));
                     return;
                 }
-                writerRunning = true;
+                unreadPaths.Remove(path);
+                if (pendingWrites.Count > 1 && pendingWrites[pendingWrites.Count - 1].path == path)
+                {
+                    pendingWrites.RemoveAt(pendingWrites.Count - 1);
+                }
+                if (pendingWrites.Count == 0)
+                {
+                    // Once the queue is empty, the old thread never takes the lock again
+                    WaitForWrites();
+                    // Under Proton, the thread pool's idle threads hold the game's exit for seconds
+                    Thread thread = new Thread(WriteQueued);
+                    thread.Start();
+                    writer = thread;
+                }
+                pendingWrites.Add(new PendingWrite { path = path, contents = contents, onFailure = onFailure });
             }
-
-            // Under Proton, the thread pool's idle threads hold the game's exit for seconds
-            new Thread(WriteQueued).Start();
         }
 
         /// <summary>
-        /// Blocks until every queued write has finished, which a file needs before it is read back; the mod manager's Save and the game's quit already do this.
+        /// Blocks until every queued write has finished, which a mod needs before it reads such a file other than with `Read`; the mod manager's Save and the game's quit do it.
         /// </summary>
         public static void WaitForWrites()
         {
+            Thread thread;
             lock (writeLock)
             {
-                while (writerRunning)
-                {
-                    Monitor.Wait(writeLock);
-                }
+                thread = writer;
             }
+            // On Windows, a callback queued to this thread ends Join early
+            while (thread != null && !thread.Join(Timeout.Infinite)) { }
         }
 
         /// <summary>
         /// Returns the whole contents of `path`, trying again for about half a second while another program holds the file, and throws when it can't be read; if the file exists,
-        /// writes queued to it then fail until a later read succeeds.
+        /// writes queued to it then fail until a later read succeeds, and the next read tries only once.
         /// </summary>
         public static MemoryStream Read(string path)
         {
@@ -82,22 +85,23 @@ namespace RocketLib.Utils
             {
                 lock (writeLock)
                 {
-                    unreadPaths.Remove(path);
                     try
                     {
                         // Not text: an XML file can declare an encoding of its own
-                        return new MemoryStream(File.ReadAllBytes(path));
+                        MemoryStream contents = new MemoryStream(File.ReadAllBytes(path));
+                        unreadPaths.Remove(path);
+                        return contents;
                     }
                     catch (Exception e)
                     {
-                        // On Linux, File.Exists is true for a link to a missing file
-                        if (!(e is FileNotFoundException || e is DirectoryNotFoundException))
-                        {
-                            unreadPaths.Add(path);
-                        }
                         int error = Marshal.GetHRForException(e) & 0xFFFF;
-                        if ((error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) || elapsed.ElapsedMilliseconds >= 500)
+                        if ((error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION) || elapsed.ElapsedMilliseconds >= 500 || unreadPaths.Contains(path))
                         {
+                            // On Linux, File.Exists is true for a link to a missing file
+                            if (!(e is FileNotFoundException || e is DirectoryNotFoundException))
+                            {
+                                unreadPaths.Add(path);
+                            }
                             throw;
                         }
                     }
@@ -108,12 +112,14 @@ namespace RocketLib.Utils
 
         internal static void RunFailureCallbacks()
         {
-            lock (writeLock)
+            for (int count = failures.Count; count > 0; count--)
             {
-                for (int count = failures.Count; count > 0; count--)
+                Action callback;
+                lock (writeLock)
                 {
-                    failures.Dequeue()();
+                    callback = failures.Count > 0 ? failures.Dequeue() : null;
                 }
+                callback?.Invoke();
             }
         }
 
@@ -121,30 +127,38 @@ namespace RocketLib.Utils
         {
             while (true)
             {
-                KeyValuePair<string, PendingWrite> next;
+                PendingWrite next;
                 lock (writeLock)
                 {
-                    if (pendingWrites.Count == 0)
-                    {
-                        writerRunning = false;
-                        Monitor.PulseAll(writeLock);
-                        return;
-                    }
-                    next = pendingWrites.First();
-                    pendingWrites.Remove(next.Key);
+                    next = pendingWrites[0];
                 }
 
-                string path = next.Key;
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path));
-                    File.WriteAllText(path, next.Value.contents);
+                    Directory.CreateDirectory(Path.GetDirectoryName(next.path));
+                    int length = Encoding.UTF8.GetByteCount(next.contents);
+                    // Emptying the file first would lose it if the game died before the write; spaces over the end of longer old contents still load if it dies before SetLength
+                    // File.WriteAllBytes fails while another program reads the file, and contents that fit the buffer are cut off on a full disk without an error
+                    using (FileStream stream = new FileStream(next.path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, 1))
+                    {
+                        byte[] bytes = Encoding.UTF8.GetBytes(next.contents + new string(' ', (int)System.Math.Max(0, stream.Length - length)));
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.SetLength(length);
+                    }
                 }
                 catch (Exception ex)
                 {
                     lock (writeLock)
                     {
-                        failures.Enqueue(() => next.Value.onFailure(ex));
+                        failures.Enqueue(() => next.onFailure(ex));
+                    }
+                }
+                lock (writeLock)
+                {
+                    pendingWrites.RemoveAt(0);
+                    if (pendingWrites.Count == 0)
+                    {
+                        return;
                     }
                 }
             }

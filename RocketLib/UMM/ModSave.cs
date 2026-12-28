@@ -54,30 +54,28 @@ namespace RocketLib.UMM
             string filepath = modsave.GetPath(Main.Mod);
             try
             {
-                if (File.Exists(filepath))
+                if (!AllModKeyBindings.ReadFromJson(new StreamReader(FileWriter.Read(filepath)).ReadToEnd()))
                 {
-                    if (!AllModKeyBindings.ReadFromJson(new StreamReader(FileWriter.Read(filepath)).ReadToEnd()))
-                    {
-                        BackUp(filepath, Main.Mod);
-                    }
-                    Dictionary<string, KeyBindingForPlayers> modKeybindings;
-                    AllModKeyBindings.TryGetAllKeyBindingsForMod(Main.Mod.Info.Id, out modKeybindings);
-                    if (modKeybindings != null)
-                    {
-                        modKeybindings.TryGetValue("Gesture 0", out modsave.gesture0);
-                        modKeybindings.TryGetValue("Gesture 1", out modsave.gesture1);
-                        modKeybindings.TryGetValue("Gesture 2", out modsave.gesture2);
-                        modKeybindings.TryGetValue("Gesture 3", out modsave.gesture3);
-                        modKeybindings.TryGetValue("Gesture 4", out modsave.gesture4);
-                        modKeybindings.TryGetValue("Gesture 5", out modsave.gesture5);
-                    }
-                    return modsave;
+                    BackUp(filepath, Main.Mod);
                 }
+                if (AllModKeyBindings.TryGetAllKeyBindingsForMod(Main.Mod.Info.Id, out Dictionary<string, KeyBindingForPlayers> modKeybindings) && modKeybindings != null)
+                {
+                    modKeybindings.TryGetValue("Gesture 0", out modsave.gesture0);
+                    modKeybindings.TryGetValue("Gesture 1", out modsave.gesture1);
+                    modKeybindings.TryGetValue("Gesture 2", out modsave.gesture2);
+                    modKeybindings.TryGetValue("Gesture 3", out modsave.gesture3);
+                    modKeybindings.TryGetValue("Gesture 4", out modsave.gesture4);
+                    modKeybindings.TryGetValue("Gesture 5", out modsave.gesture5);
+                }
+                return modsave;
             }
             // Likely failed to load due to a version change
             catch (Exception e)
             {
-                Main.Mod.Logger.LogException($"Can't load {filepath}, using default key bindings", e);
+                if (File.Exists(filepath))
+                {
+                    Main.Mod.Logger.LogException($"Can't load {filepath}, using default key bindings", e);
+                }
             }
             AllModKeyBindings.RecreateDictionary();
             return new ModSave();

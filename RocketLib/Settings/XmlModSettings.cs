@@ -31,6 +31,11 @@ namespace RocketLib.Settings
     /// </remarks>
     public abstract class XmlModSettings : UnityModManager.ModSettings
     {
+        private class Utf8StringWriter : StringWriter
+        {
+            public override Encoding Encoding => Encoding.UTF8;
+        }
+
         /// <summary>
         /// Version number for tracking settings schema changes.
         /// </summary>
@@ -48,13 +53,9 @@ namespace RocketLib.Settings
             string filepath = data.GetPath(modEntry);
             try
             {
-                MemoryStream stream = new MemoryStream();
-                using (StreamWriter writer = new StreamWriter(stream))
-                {
-                    new XmlSerializer(data.GetType()).Serialize(writer, data);
-                }
-                Directory.CreateDirectory(modEntry.ConfigPath);
-                FileWriter.QueueWrite(filepath, Encoding.UTF8.GetString(stream.ToArray()), e => modEntry.Logger.LogException($"Can't save {filepath}", e));
+                StringWriter writer = new Utf8StringWriter();
+                new XmlSerializer(data.GetType()).Serialize(writer, data);
+                FileWriter.QueueWrite(filepath, writer.ToString(), e => modEntry.Logger.LogException($"Can't save {filepath}", e));
             }
             catch (Exception e)
             {
@@ -73,12 +74,6 @@ namespace RocketLib.Settings
         {
             T settings = new T();
             string settingsPath = settings.GetPath(modEntry);
-            FileWriter.WaitForWrites();
-            if (!File.Exists(settingsPath))
-            {
-                return settings;
-            }
-
             MemoryStream stream;
             try
             {
@@ -86,7 +81,10 @@ namespace RocketLib.Settings
             }
             catch (Exception e)
             {
-                modEntry.Logger.LogException($"Can't read {settingsPath}, using defaults", e);
+                if (File.Exists(settingsPath))
+                {
+                    modEntry.Logger.LogException($"Can't read {settingsPath}, using defaults", e);
+                }
                 return settings;
             }
 

@@ -113,7 +113,6 @@ namespace RocketLib.Settings
                     Formatting = Formatting.Indented
                 };
                 string json = JsonConvert.SerializeObject(data, settings);
-                Directory.CreateDirectory(modEntry.ConfigPath);
                 FileWriter.QueueWrite(filepath, json, e => modEntry.Logger.LogException($"Can't save {filepath}", e));
             }
             catch (Exception e)
@@ -139,13 +138,6 @@ namespace RocketLib.Settings
             T t = new T();
             t.SettingsVersion = t.CurrentVersion;
             string filepath = t.GetPath(modEntry);
-            FileWriter.WaitForWrites();
-
-            if (!File.Exists(filepath))
-            {
-                return t;
-            }
-
             string json;
             try
             {
@@ -153,7 +145,10 @@ namespace RocketLib.Settings
             }
             catch (Exception e)
             {
-                modEntry.Logger.LogException($"Can't read {filepath}, using defaults", e);
+                if (File.Exists(filepath))
+                {
+                    modEntry.Logger.LogException($"Can't read {filepath}, using defaults", e);
+                }
                 return t;
             }
 
